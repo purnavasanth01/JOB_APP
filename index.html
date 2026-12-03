@@ -179,7 +179,7 @@
 <div class="overlay" id="overlay"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
 
 <script>
-  const VERSION = "v18 · ALL-tab search, \"not saving\" warning bar, sync every 15 s · 2026-11-20";
+  const VERSION = "v19 · Intel, Walmart, Qualcomm jobs no longer hidden by the company note · 2026-12-03";
   const ALERTS_URL = "https://raw.githubusercontent.com/purnavasanth01/JOB-LISTENER/state/alerts.csv";
   const TARGETS_URL = "https://raw.githubusercontent.com/purnavasanth01/JOB-LISTENER/main/targets.json";
   const H1B_URL = "h1b.json";                                  // official USCIS numbers, built by tools/build_h1b.py
@@ -244,7 +244,11 @@
     "citizenship or permanent work authori[sz]ation is required",
   ].join("|"), "i");
   const TRACK_RECORD = /track record of offering h-?1-?b/i;
+  // Only the JOB's own words hide it. The listener also copies the COMPANY's research note from targets.json
+  // ("⚠ says no sponsorship" for Intel, Walmart, Qualcomm, AMD, Fidelity) into every job's tags; before v19 that
+  // note hid ALL jobs of those companies here, while Telegram still showed them. The note is now only a chip.
   const blocked = (j) => NO_SPONSOR.test(j.line) || j.tags.some((t) => /no sponsorship/i.test(t));
+  const isCompanyNote = (tag, flag) => (flag && tag === "⚠ " + flag) || /^⚠ says /i.test(tag);
 
   const COMPANY_STOP = new Set(["inc", "llc", "ltd", "corp", "corporation", "co", "company", "the", "plc", "lp",
     "group", "holdings", "technologies", "technology", "usa", "us", "na", "incorporated"]);
@@ -447,6 +451,8 @@
         type, listener: SOURCE_NAMES[type] || type, url: r.url, line: r.evidence || "",
         tags: cleanTags(r.tags), found: r.found_at, time: foundMs(r.found_at, acc),
       };
+      // company note (shown once from targets.json as job.flag) is not a job tag: no double chip, never hides
+      job.tags = job.tags.filter((tag) => !isCompanyNote(tag, job.flag));
       job.posted = parsePosted(r.posted, job.time);
       job.blocked = blocked(job);
       if (job.blocked) blockedN++;
