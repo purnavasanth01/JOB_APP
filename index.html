@@ -179,7 +179,7 @@
 <div class="overlay" id="overlay"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
 
 <script>
-  const VERSION = "v19 · Intel, Walmart, Qualcomm jobs no longer hidden by the company note · 2026-12-03";
+  const VERSION = "v20 · \"Newest first\" sorts by posting time (matches the card label) · 2026-12-03";
   const ALERTS_URL = "https://raw.githubusercontent.com/purnavasanth01/JOB-LISTENER/state/alerts.csv";
   const TARGETS_URL = "https://raw.githubusercontent.com/purnavasanth01/JOB-LISTENER/main/targets.json";
   const H1B_URL = "h1b.json";                                  // official USCIS numbers, built by tools/build_h1b.py
@@ -506,18 +506,22 @@
     if (min < 1440) return Math.floor(min / 60) + "h";
     return Math.floor(min / 1440) + "d";
   }
+  // the time the card's label talks about: the company's posting time when known, else when the listener found it
+  const newestKey = (j) => (j.posted && !isNaN(j.posted.t) ? j.posted.t : j.time);
   const hhmm = (d) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s/g, " ");
   const dayStart = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
   function whenLabel(j) {
     const p = j.posted;
     if (!p) return "found " + ago(j.time) + " ago";
-    if (!p.day) return "posted " + ago(p.t) + " ago";
-    const days = Math.round((dayStart(Date.now()) - dayStart(p.t)) / 86400000);
+    // exact time: "5h ago" for the first 24 h, then calendar days like date-only postings, so labels follow the sort
+    if (!p.day && Date.now() - p.t < 86400000) return "posted " + ago(p.t) + " ago";
+    const days =Math.round((dayStart(Date.now()) - dayStart(p.t)) / 86400000);
     if (p.plus) return "posted " + days + "+ days ago";
     if (days <= 0) return "posted today";
     if (days === 1) return "posted yesterday";
     if (days < 7) return "posted " + days + "d ago";
-    return "posted " + new Date(p.t).toLocaleDateString([], { month: "short", day: "numeric" });
+    const old = Date.now() - p.t > 300 * 86400000;                    // e.g. a Greenhouse post from 2023: show the year
+    return "posted " + new Date(p.t).toLocaleDateString([], old ? { month: "short", day: "numeric", year: "numeric" } : { month: "short", day: "numeric" });
   }
 
   function renderTabs() {
@@ -584,9 +588,12 @@
     const total = list.length, words = tab.search ? searchWords() : [];
     if (words.length) list = list.filter((j) => words.every((w) => jobHay(j).includes(w)));     // every word must match
     const scope = ACCOUNTS[account].scope(tab.name);
-    // Sort: newest found first, or most H-1B approvals first (USCIS 4-year total). The Jobright tab starts on H-1B order.
+    // Sort: newest POSTED first (v20; was newest found, which put old postings found late, like re-checked jobs, on
+    // top under labels such as "posted 104d ago"), or most H-1B approvals first (USCIS 4-year total), ties newest.
+    // The Jobright tab starts on H-1B order.
     const mode = account === "us" && H1B ? load("sort_" + account + "_" + current, current === "Jobright" ? "h1b" : "new") : "new";
-    if (mode === "h1b") list = list.slice().sort((a, b) => h1bScore(b) - h1bScore(a) || b.time - a.time);
+    const newer = (a, b) => newestKey(b) - newestKey(a) || b.time - a.time;
+    list = list.slice().sort(mode === "h1b" ? (a, b) => h1bScore(b) - h1bScore(a) || newer(a, b) : newer);
     if (!list.length) {
       const msg = tab.empty || (account === "de" && !jobs.length
         ? "No jobs yet. The German listener checks the company career pages every 15 minutes." : "");
@@ -596,7 +603,7 @@
           esc(msg || "No open " + tab.name + " jobs. " + scope + ".") + "</div>";
       return;
     }
-    let html = '<div class="note">' + (words.length ? list.length + " of " + total + " jobs match · " : "") + scope + " · " + (mode === "h1b" ? "most H-1B approvals first (FY23-26)" : "newest first") +
+    let html = '<div class="note">' + (words.length ? list.length + " of " + total + " jobs match · " : "") + scope + " · " + (mode === "h1b" ? "most H-1B approvals first (FY23-26)" : "newest posted first") +
       (account === "us" && H1B ? ' <button class="sortbtn" id="sortBtn">' + (mode === "h1b" ? "↕ Newest first" : "↕ Most H-1B first") + "</button>" : "") +
       "</div>" + list.slice(0, shown).map(card).join("");
     if (list.length > shown) html += '<button class="btn more" id="more">Show more (' + (list.length - shown) + " left)</button>";
